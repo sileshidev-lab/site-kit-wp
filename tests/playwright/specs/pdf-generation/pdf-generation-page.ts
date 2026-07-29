@@ -18,7 +18,7 @@
  * External dependencies
  */
 import { Download, Locator, Page, TestInfo, expect } from '@playwright/test';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { pdfToPng } from 'pdf-to-png-converter';
 
 /**
@@ -268,6 +268,8 @@ export class PDFGenerationPage {
 			contentType: 'application/pdf',
 		} );
 
+		this.verifySectionDestinations( path );
+
 		const pages = await pdfToPng( path, { viewportScale: 2.0 } );
 		const images = pages
 			.map( ( page ) =>
@@ -284,6 +286,32 @@ export class PDFGenerationPage {
 		);
 
 		await expect( this.page ).toHaveScreenshot( { fullPage: true } );
+	}
+
+	/**
+	 * Asserts the header chips' section destinations are viewer-compatible.
+	 *
+	 * Each `section-*` named destination must specify a numeric left
+	 * coordinate: Apple Preview ignores a destination's top coordinate when
+	 * the left is unspecified (`/XYZ null <top> null`), leaving the chips
+	 * dead there. The destination arrays sit uncompressed in the PDF's name
+	 * tree, so the assertion reads them from the raw bytes.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param  path The downloaded PDF's path on disk.
+	 * @return {void} Throws when a destination is missing or unspecified.
+	 */
+	private verifySectionDestinations( path: string ) {
+		const pdfBytes = readFileSync( path ).toString( 'latin1' );
+		const destinations = pdfBytes.match(
+			/\(section-[^)]+\)\s*\[[^\]]*\]/g
+		);
+
+		expect( destinations?.length ).toBeGreaterThan( 0 );
+		for ( const destination of destinations as string[] ) {
+			expect( destination ).toMatch( /\/XYZ\s+[\d.]+\s/ );
+		}
 	}
 
 	/**
